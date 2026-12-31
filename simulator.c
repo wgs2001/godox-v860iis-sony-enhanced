@@ -24,34 +24,25 @@ static bool persist(const struct flash *f) {
 int main(void) {
     struct flash f = restore("sim.fec");
     char line[80];
-    puts("+/- dial | m toggle | r restart | s sleep | f fine | t lock | q quit");
-    puts("p N = mock TTL main flash, b N = measured error (units of 1/30 EV)");
+    puts("+/- dial | m MODE | d double SET | r restart | s sleep | q quit");
     for (;;) {
-        printf("%s %s FEC %+.2f EV (corrected %+.2f) M %.2f EV from full, step 1/%d\n",
-            f.asleep ? "sleep" : "ready", f.mode == TTL ? "TTL" : "M",
-            f.fec/30., effective_fec(&f)/30., f.power/30., f.fine ? 10 : 3);
+        if (f.asleep) puts("Sleep");
+        else if (f.mode == TTL) printf("TTL  %+.1f EV\n", f.fec / 30.);
+        else {
+            int stops = (-f.power + 15) / 30;
+            int trim = f.power + 30 * stops;
+            printf("M  1/%d", 1 << stops);
+            if (trim) printf(" %+.1f EV", trim / 30.);
+            puts("");
+        }
         if (!fgets(line, sizeof line, stdin) || line[0]=='q') return 0;
         int old = f.fec;
-        char *end;
-        long n;
         switch (line[0]) {
         case '+': case '-': handle(&f,ON_CAMERA_HOME,DIAL,line[0]=='+'?1:-1); break;
         case 's': handle(&f,ON_CAMERA_HOME,SLEEP,0); break;
         case 'm': handle(&f,ON_CAMERA_HOME,TOGGLE,0); break;
+        case 'd': handle(&f,ON_CAMERA_HOME,DOUBLE_SET,0); break;
         case 'r': f = restore("sim.fec"); break;
-        case 'f': if (!f.asleep) f.fine = !f.fine; break;
-        case 't':
-            if (handle(&f,ON_CAMERA_HOME,TCM,0)==NO_SAMPLE) puts("No confirmed TTL sample");
-            break;
-        case 'b': case 'p':
-            n = strtol(line+1,&end,10);
-            if (end==line+1 || (*end && *end!='\n') || n < -240 || n > 30) {
-                puts("Invalid input");
-                break;
-            }
-            if (line[0]=='b') calibrate(&f,(int)n);
-            else ttl_result(&f,true,(int)n);
-            break;
         default: puts("Unknown command");
         }
         if (old != f.fec && !persist(&f)) { perror("sim.fec"); return 1; }
