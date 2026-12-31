@@ -1,0 +1,7 @@
+test_control
+simulator
+sim.fec*
+__pycache__/
+*.rar
+*.bin
+*.dfu
