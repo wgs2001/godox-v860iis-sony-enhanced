@@ -16,4 +16,14 @@ struct flash {
 struct flash boot(const uint8_t record[4]);
 void save_fec(const struct flash *f, uint8_t record[4]);
 enum result handle(struct flash *f, enum context ctx, enum event e, int16_t ticks);
+// Feed completed short SET clicks and periodic polls. Reset on any other
+// gesture, mode, power or screen change. Each instance starts zeroed.
+enum set_input { SET_CLICK, SET_POLL, SET_CANCEL };
+enum set_action { SET_IDLE, SET_FORWARD, SET_DOUBLE, SET_FORWARD_AND_WAIT };
+struct set_timer {
+    uint32_t first_ms;
+    bool pending;
+};
+enum set_action set_gesture(struct set_timer *timer, const struct flash *f,
+                            enum context ctx, enum set_input input, uint32_t now_ms);
 #endif

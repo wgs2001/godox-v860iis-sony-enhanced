@@ -3,7 +3,34 @@
 #include <stdio.h>
 
 #define send(e,n) handle(&f, ON_CAMERA_HOME, e, n)
+static void test_clicks(void) {
+    struct flash f = boot(NULL);
+    struct set_timer t = {0};
+    for (unsigned gap = 0; gap <= 600; gap++) {
+        uint32_t start = UINT32_MAX - 120;
+        assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,start) == SET_IDLE);
+        enum set_action a = set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,start+gap);
+        assert(a == (gap < 35 ? SET_IDLE : gap < 300 ? SET_DOUBLE : SET_FORWARD_AND_WAIT));
+        assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_POLL,start+gap+300) ==
+               (a == SET_DOUBLE ? SET_IDLE : SET_FORWARD));
+        assert(!t.pending);
+    }
+    for (int c = OTHER; c <= BUSY; c++) {
+        if (c == ON_CAMERA_HOME) continue;
+        set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,1);
+        assert(set_gesture(&t,&f,c,SET_CLICK,99) == SET_FORWARD && !t.pending);
+    }
+    set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,1);
+    assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_CANCEL,2) == SET_IDLE && !t.pending);
+    send(TOGGLE,0);
+    assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,3) == SET_FORWARD);
+    send(TOGGLE,0);
+    send(SLEEP,0);
+    assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,4) == SET_FORWARD);
+}
+
 int main(void) {
+    test_clicks();
     struct flash f = boot(NULL);
     assert(f.mode == TTL && f.fec == 0);
     for (int c = OTHER; c <= BUSY; ++c) {

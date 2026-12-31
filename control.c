@@ -61,3 +61,27 @@ enum result handle(struct flash *f, enum context ctx, enum event e, int16_t tick
     }
     return HANDLED;
 }
+
+// Timing defaults for the simulator. Unsigned subtraction handles clock wrap.
+enum set_action set_gesture(struct set_timer *t, const struct flash *f,
+                            enum context ctx, enum set_input input, uint32_t now) {
+    const uint32_t debounce_ms = 35, window_ms = 300;
+    if (input == SET_CANCEL || ctx != ON_CAMERA_HOME || f->mode != TTL || f->asleep) {
+        t->pending = false;
+        return input == SET_CLICK ? SET_FORWARD : SET_IDLE;
+    }
+    bool expired = t->pending && now - t->first_ms >= window_ms;
+    if (input == SET_POLL) {
+        if (!expired) return SET_IDLE;
+        t->pending = false;
+        return SET_FORWARD;
+    }
+    if (!t->pending || expired) {
+        t->pending = true;
+        t->first_ms = now;
+        return expired ? SET_FORWARD_AND_WAIT : SET_IDLE;
+    }
+    if (now - t->first_ms < debounce_ms) return SET_IDLE;
+    t->pending = false;
+    return SET_DOUBLE;
+}
