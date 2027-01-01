@@ -117,3 +117,7 @@ verify_avr.py 另测原厂补偿加载、保存判断和倒计时，详见 [AVR 
 ## V1.7 快照安全边界
 
 `sony_snapshot_valid` 是所有状态入口共用的数值闸门。它拒绝未知 MODE、奇数或超出范围的功率、非法 TTL 补偿和异常锁定值。`confirmed`、热靴、无线、主页、忙碌和菜单状态仍必须由上层独立确认。任何未确认状态都返回原厂路径，不积累拨轮或按键事件。
+
+## 会话 API 的离线契约
+
+调用方在每次冷启动前应调用 `sony_session_reset`，然后只对完整快照调用 `sony_start_v17`。`sony_route`、`sony_event`、`sony_press` 和 `sony_flush` 对空会话或空快照安全返回，不会调用提交或存储回调。回调拒绝时状态保持不变。该契约已由 `test_sony` 覆盖。

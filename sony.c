@@ -25,6 +25,10 @@ bool ttl_request(uint8_t display_fec, int8_t correction_thirds, uint8_t *request
     return true;
 }
 
+void sony_session_reset(struct sony_session *p) {
+    if (p) *p = (struct sony_session){0};
+}
+
 struct transaction {
     uint8_t flags;
     sony_commit commit;
@@ -44,6 +48,7 @@ static bool encode(void *opaque, enum event cause, const struct flash *next) {
 enum result sony_route(struct input_state *state, const struct sony_snapshot *s,
                        enum stage stage, enum event key, int16_t ticks, uint32_t ms,
                        sony_commit commit, void *device) {
+    if (!state || !s) return PASS_THROUGH;
     int fec = signed_fec(s->fec);
     unsigned mode = s->mode_flags & 3;
     bool valid = s->confirmed && sony_snapshot_valid(s);
@@ -69,7 +74,7 @@ static bool eligible(const struct sony_snapshot *s) {
 
 static enum result start(struct sony_session *p, const struct sony_snapshot *s,
                          uint8_t fec, bool native, sony_commit commit, void *ctx) {
-    if (p->started || !eligible(s)) return PASS_THROUGH;
+    if (!p || p->started || !eligible(s)) return PASS_THROUGH;
     struct sony_values out = {s->mode_flags & 0xfc, fec, s->power};
     if (!commit || !commit(ctx, COLD_BOOT, &out)) return REJECTED;
     p->started = true;
@@ -81,6 +86,7 @@ static enum result start(struct sony_session *p, const struct sony_snapshot *s,
 
 enum result sony_start_v17(struct sony_session *p, const struct sony_snapshot *s,
                            sony_commit commit, void *ctx) {
+    if (!p || !s) return PASS_THROUGH;
     return start(p, s, s->fec, true, commit, ctx);
 }
 
@@ -93,6 +99,7 @@ enum result sony_start(struct sony_session *p, const struct sony_snapshot *s,
 enum result sony_event(struct sony_session *p, const struct sony_snapshot *s,
                        enum event key, int16_t ticks, uint32_t ms,
                        sony_commit commit, void *ctx) {
+    if (!p || !s) return PASS_THROUGH;
     if (!p->started) {
         if (key == DIAL && s->confirmed && s->on_shoe && !s->wireless && s->lock == 1)
             return BLOCKED;
@@ -115,6 +122,7 @@ enum result sony_event(struct sony_session *p, const struct sony_snapshot *s,
 enum result sony_press(struct sony_session *p, const struct sony_snapshot *s,
                        enum sony_decision d, uint32_t id, uint32_t ms,
                        sony_commit commit, void *ctx) {
+    if (!p || !s) return PASS_THROUGH;
     uint32_t diff = id - p->last_press;
     if (p->seen_press && (!diff || diff > UINT32_MAX / 2)) return BLOCKED;
     p->seen_press = true;
@@ -126,7 +134,7 @@ enum result sony_press(struct sony_session *p, const struct sony_snapshot *s,
 
 bool sony_flush(struct sony_session *p, const struct sony_snapshot *s,
                 uint32_t ms, sony_store store, void *ctx) {
-    if (!p->started || p->native_storage || !p->dirty || !eligible(s) || !store ||
+    if (!p || !s || !p->started || p->native_storage || !p->dirty || !eligible(s) || !store ||
         ms - p->changed_ms < 1000) return false;
     if (s->fec != p->pending) {
         p->dirty = false;

@@ -29,6 +29,8 @@ struct sony_session {
     uint8_t saved, pending;
     bool started, dirty, seen_press, native_storage;
 };
+// Reset all per-boot state before starting a new V1.7 session.
+void sony_session_reset(struct sony_session *);
 enum sony_decision { MODE_SHORT, MODE_LONG, SET_SHORT, SET_LONG };
 // Only after the original V1.7 loader has validated s->fec. The commit
 // callback owns native save scheduling. Never use a second record here.

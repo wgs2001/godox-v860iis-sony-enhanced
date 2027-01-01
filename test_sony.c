@@ -112,6 +112,15 @@ static void native_boot_test(void) {
 }
 
 int main(void) {
+    assert(sony_snapshot_valid(0) == false);
+    assert(sony_route(0, 0, WITH_SET, DIAL, 1, 0, commit, 0) == PASS_THROUGH);
+    assert(sony_event(0, 0, POLL, 0, 0, commit, 0) == PASS_THROUGH);
+    assert(sony_press(0, 0, MODE_SHORT, 0, 0, commit, 0) == PASS_THROUGH);
+    assert(sony_start_v17(0, 0, commit, 0) == PASS_THROUGH);
+    assert(!sony_flush(0, 0, 0, 0, 0));
+    struct sony_session reset = {.started = true, .dirty = true, .last_press = 9};
+    sony_session_reset(&reset);
+    assert(!reset.started && !reset.dirty && reset.last_press == 0);
     struct sony_snapshot invalid = {.mode_flags = 2, .fec = 0, .power = 0};
     assert(!sony_snapshot_valid(&invalid));
     invalid.mode_flags = 0;
