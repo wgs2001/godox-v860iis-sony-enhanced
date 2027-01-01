@@ -6,17 +6,24 @@
 // Exposure unit is 1/30 EV. Manual power is relative to full output.
 enum mode { TTL, MANUAL };
 enum context { OTHER, ON_CAMERA_HOME, MENU, WIRELESS, LOCKED, BUSY };
-enum event { DIAL, TOGGLE, SLEEP, WAKE, TCM };
-enum result { PASS_THROUGH, HANDLED, WOKE, NO_SAMPLE };
+enum event { DIAL, TOGGLE, SLEEP, WAKE, DOUBLE_SET, SINGLE_SET, LONG_MODE };
+enum result { PASS_THROUGH, HANDLED, WOKE };
 struct flash {
     enum mode mode;
-    int fec, power, bias, sample;
-    bool asleep, fine, extended, sampled;
+    int fec, power, previous_fec;
+    bool asleep;
 };
 struct flash boot(const uint8_t record[4]);
 void save_fec(const struct flash *f, uint8_t record[4]);
 enum result handle(struct flash *f, enum context ctx, enum event e, int16_t ticks);
-int effective_fec(const struct flash *f);
-void calibrate(struct flash *f, int measured_error);
-void ttl_result(struct flash *f, bool valid, int actual_output);
+// Feed completed short SET clicks and periodic polls. Reset on any other
+// gesture, mode, power or screen change. Each instance starts zeroed.
+enum set_input { SET_CLICK, SET_POLL, SET_CANCEL };
+enum set_action { SET_IDLE, SET_FORWARD, SET_DOUBLE, SET_FORWARD_AND_WAIT };
+struct set_timer {
+    uint32_t first_ms;
+    bool pending;
+};
+enum set_action set_gesture(struct set_timer *timer, const struct flash *f,
+                            enum context ctx, enum set_input input, uint32_t now_ms);
 #endif
