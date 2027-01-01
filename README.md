@@ -55,3 +55,7 @@ MIT 许可适用于本项目原创代码。非神牛或索尼官方项目。
 ```sh
 python3 check_baseline.py V860IIS_V1.7.fri --reference ../godox-firmware-lab
 ```
+
+## AVR 调节分支
+
+[四段原始指令的核对记录](AVR.md) 包含功率、补偿、最低档特殊值和只读检查方法。尚未确认机顶主界面的按键入口。
