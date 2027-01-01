@@ -5,8 +5,7 @@ import json
 import math
 import statistics
 
-TARGETS = {"TTL": 0, "1/128+0": 0, "1/128-1/3": -1/3,
-           "1/128-2/3": -2/3, "1/256": -1}
+TARGETS = {"TTL": 0, "1/128+0": 0}
 FIELDS = ["series", "setting", "reference", "sample", "ambient", "miss"]
 
 

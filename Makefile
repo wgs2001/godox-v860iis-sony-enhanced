@@ -20,8 +20,9 @@ test_adapter: test_adapter.c adapter.c adapter.h $(CORE) control.h input.h
 
 .PHONY: avr-check
 avr-check:
-	avr-gcc -mmcu=atxmega128a1u -Os $(CFLAGS) -r -nostdlib $(CORE) adapter.c sony.c -lgcc -o adapter.avr.o
+	avr-gcc -mmcu=atxmega128a1u -Os -fno-tree-switch-conversion $(CFLAGS) -r -nostdlib $(CORE) adapter.c sony.c -lgcc -o adapter.avr.o
 	avr-size adapter.avr.o
+	@symbols=$$(avr-nm -u adapter.avr.o) && { test -z "$$symbols" || { echo "$$symbols"; exit 1; }; }
 
 test_sony: test_sony.c sony.c sony.h adapter.c adapter.h $(CORE) control.h input.h
 	$(CC) $(CFLAGS) $(CORE) adapter.c sony.c test_sony.c -o $@

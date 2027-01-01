@@ -6,7 +6,7 @@
 // Exposure unit is 1/30 EV. Manual power is relative to full output.
 enum mode { TTL, MANUAL };
 enum context { OTHER, ON_CAMERA_HOME, MENU, WIRELESS, LOCKED, BUSY };
-enum event { DIAL, TOGGLE, SLEEP, WAKE, DOUBLE_SET, SINGLE_SET, LONG_MODE, KEY_SYNC, KEY_ZM, KEY_TEST, POLL, OTHER_KEY };
+enum event { DIAL, TOGGLE, SLEEP, WAKE, DOUBLE_SET, SINGLE_SET, LONG_MODE, KEY_SYNC, KEY_ZM, KEY_TEST, POLL, OTHER_KEY, COLD_BOOT };
 enum result { PASS_THROUGH, HANDLED, WOKE, BLOCKED, REJECTED };
 struct flash {
     enum mode mode;

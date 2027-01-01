@@ -19,4 +19,25 @@ enum result sony_route(struct input_state *, const struct sony_snapshot *,
                        enum stage, enum event, int16_t ticks, uint32_t ms,
                        sony_commit, void *device);
 bool ttl_request(uint8_t display_fec, int8_t correction_thirds, uint8_t *request);
+
+// One zeroed session per cold boot. IDs are monotonic per physical press.
+// Long decisions and subsequent releases share an ID. Poll via sony_event.
+struct sony_session {
+    struct input_state input;
+    uint32_t changed_ms, last_press;
+    uint8_t saved, pending;
+    bool started, dirty, seen_press;
+};
+enum sony_decision { MODE_SHORT, MODE_LONG, SET_SHORT, SET_LONG };
+enum result sony_start(struct sony_session *, const struct sony_snapshot *,
+                       const uint8_t record[4], sony_commit, void *);
+enum result sony_event(struct sony_session *, const struct sony_snapshot *,
+                       enum event, int16_t, uint32_t, sony_commit, void *);
+enum result sony_press(struct sony_session *, const struct sony_snapshot *,
+                       enum sony_decision, uint32_t id, uint32_t ms, sony_commit, void *);
+typedef bool (*sony_store)(void *, const uint8_t record[4]);
+bool sony_flush(struct sony_session *, const struct sony_snapshot *,
+                uint32_t ms, sony_store, void *);
+bool sony_correct(const struct sony_snapshot *, bool calibrated, int8_t thirds,
+                  uint8_t *native_request);
 #endif

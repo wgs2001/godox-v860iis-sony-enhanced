@@ -54,3 +54,81 @@ enum result sony_route(struct input_state *state, const struct sony_snapshot *s,
     struct transaction tx = {s->mode_flags, commit, device};
     return route_input(state, &view, stage, key, ticks, ms, encode, &tx);
 }
+
+static bool eligible(const struct sony_snapshot *s) {
+    return s->confirmed && s->on_shoe && s->ready && s->home && !s->asleep &&
+           !s->wireless && !s->menu && !s->edit && !s->lock &&
+           (s->mode_flags & 3) <= 1 && valid_fec(signed_fec(s->fec)) &&
+           s->power <= 42 && !(s->power & 1);
+}
+
+enum result sony_start(struct sony_session *p, const struct sony_snapshot *s,
+                       const uint8_t record[4], sony_commit commit, void *ctx) {
+    if (p->started || !eligible(s)) return PASS_THROUGH;
+    struct flash initial = boot(record);
+    struct sony_values out = {s->mode_flags & 0xfc, (uint8_t)(initial.fec / 5), s->power};
+    if (!commit || !commit(ctx, COLD_BOOT, &out)) return REJECTED;
+    p->started = true;
+    p->saved = out.fec;
+    p->input.last_fec = initial.fec;
+    return HANDLED;
+}
+
+enum result sony_event(struct sony_session *p, const struct sony_snapshot *s,
+                       enum event key, int16_t ticks, uint32_t ms,
+                       sony_commit commit, void *ctx) {
+    if (!p->started) {
+        if (key == DIAL && s->confirmed && s->on_shoe && !s->wireless && s->lock == 1)
+            return BLOCKED;
+        return key == POLL ? HANDLED : PASS_THROUGH;
+    }
+    uint8_t before = s->fec;
+    bool ttl = eligible(s) && !(s->mode_flags & 3);
+    enum result r = sony_route(&p->input, s, WITH_SET, key, ticks, ms, commit, ctx);
+    if (ttl && r == HANDLED && (key == DIAL || key == SINGLE_SET)) {
+        uint8_t value = (uint8_t)(p->input.last_fec / 5);
+        if (value != before) {
+            p->pending = value;
+            p->changed_ms = ms;
+            p->dirty = value != p->saved;
+        }
+    }
+    return r;
+}
+
+enum result sony_press(struct sony_session *p, const struct sony_snapshot *s,
+                       enum sony_decision d, uint32_t id, uint32_t ms,
+                       sony_commit commit, void *ctx) {
+    uint32_t diff = id - p->last_press;
+    if (p->seen_press && (!diff || diff > UINT32_MAX / 2)) return BLOCKED;
+    p->seen_press = true;
+    p->last_press = id;
+    enum event key = d == MODE_SHORT ? TOGGLE : d == MODE_LONG ? LONG_MODE :
+                     d == SET_SHORT ? SINGLE_SET : OTHER_KEY;
+    return sony_event(p, s, key, 0, ms, commit, ctx);
+}
+
+bool sony_flush(struct sony_session *p, const struct sony_snapshot *s,
+                uint32_t ms, sony_store store, void *ctx) {
+    if (!p->started || !p->dirty || !eligible(s) || !store ||
+        ms - p->changed_ms < 1000) return false;
+    if (s->fec != p->pending) {
+        p->dirty = false;
+        return false;
+    }
+    struct flash f = {.fec = signed_fec(p->pending) * 5};
+    uint8_t record[4];
+    save_fec(&f, record);
+    p->changed_ms = ms;
+    if (!store(ctx, record)) return false;
+    p->saved = p->pending;
+    p->dirty = false;
+    return true;
+}
+
+bool sony_correct(const struct sony_snapshot *s, bool calibrated, int8_t thirds,
+                  uint8_t *request) {
+    if (!calibrated || !eligible(s) || (s->mode_flags & 3) ||
+        !request || *request != s->fec || request == &s->fec) return false;
+    return ttl_request(s->fec, thirds, request);
+}

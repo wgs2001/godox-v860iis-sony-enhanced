@@ -21,7 +21,7 @@ def simulate(elf, commands):
 
 def check_adapter(folder):
     elf = folder / "test.elf"
-    subprocess.run(["avr-gcc", "-mmcu=" + MCU, "-Os", "-g", "-std=c99",
+    subprocess.run(["avr-gcc", "-mmcu=" + MCU, "-Os", "-fno-tree-switch-conversion", "-g", "-std=c99",
                     "-Wall", "-Wextra", "-Werror", "-pedantic", "control.c",
                     "input.c", "adapter.c", "sony.c", "test_sony.c", "-o", elf],
                    cwd=ROOT, check=True)

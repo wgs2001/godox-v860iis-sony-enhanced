@@ -12,7 +12,88 @@ static bool commit(void *ptr, enum event event, const struct sony_values *out) {
     return true;
 }
 
+static bool reject(void *ptr, enum event event, const struct sony_values *out) {
+    (void)ptr;
+    (void)event;
+    (void)out;
+    return false;
+}
+
+static unsigned writes;
+static bool store(void *ptr, const uint8_t record[4]) {
+    ++writes;
+    if (!ptr) return false;
+    for (int i = 0; i < 4; ++i) ((uint8_t *)ptr)[i] = record[i];
+    return true;
+}
+
+static void session_test(void) {
+    struct sony_session p = {0};
+    struct sony_snapshot s = {.confirmed=true, .on_shoe=true, .home=true,
+                              .mode_flags=0x91, .power=42};
+    uint8_t record[4] = {0};
+    assert(sony_start(&p,&s,record,commit,&s) == PASS_THROUGH);
+    s.lock = 1;
+    assert(sony_event(&p,&s,DIAL,1,0,commit,&s) == BLOCKED);
+    s.lock = 0;
+    s.ready = true;
+    assert(sony_start(&p,&s,record,reject,&s) == REJECTED && !p.started);
+    assert(sony_start(&p,&s,record,commit,&s) == HANDLED);
+    assert(s.mode_flags == 0x90 && !s.fec && s.power == 42);
+    assert(sony_event(&p,&s,DIAL,1,0,reject,&s) == REJECTED && !p.dirty);
+#define EVENT(k,n,t) sony_event(&p,&s,k,n,t,commit,&s)
+#define PRESS(k,i,t) sony_press(&p,&s,k,i,t,commit,&s)
+    assert(EVENT(DIAL,-1,UINT32_MAX-200) == HANDLED && p.dirty);
+    assert(EVENT(DIAL,-1,UINT32_MAX-100) == HANDLED);
+    assert(!sony_flush(&p,&s,898,store,record) && !writes);
+    s.ready = false;
+    assert(!sony_flush(&p,&s,899,store,record) && !writes);
+    s.ready = true;
+    assert(!sony_flush(&p,&s,900,store,0) && writes == 1 && p.dirty);
+    assert(!sony_flush(&p,&s,901,store,record) && writes == 1);
+    assert(sony_flush(&p,&s,1900,store,record) && writes == 2);
+    assert(!sony_flush(&p,&s,3000,store,record) && writes == 2);
+    assert(boot(record).fec == -20);
+    assert(PRESS(MODE_LONG,UINT32_MAX,3010) == PASS_THROUGH);
+    assert(PRESS(MODE_SHORT,UINT32_MAX,3020) == BLOCKED && s.mode_flags == 0x90);
+    assert(PRESS(MODE_SHORT,0,3030) == HANDLED && s.mode_flags == 0x91);
+    assert(sony_start(&p,&s,record,commit,&s) == PASS_THROUGH);
+    s.asleep = true;
+    assert(EVENT(DIAL,1,3040) == WOKE && s.power == 42 && s.mode_flags == 0x91);
+    s.asleep = false;
+    assert(PRESS(MODE_SHORT,1,3050) == HANDLED);
+    assert(PRESS(SET_SHORT,2,3100) == HANDLED);
+    assert(PRESS(SET_SHORT,2,3200) == BLOCKED);
+    assert(PRESS(SET_LONG,3,3300) == PASS_THROUGH && !p.input.timer.pending);
+    assert(PRESS(SET_SHORT,4,3400) == HANDLED);
+    s.menu = 1;
+    assert(EVENT(POLL,0,3450) == HANDLED && !p.input.timer.pending);
+    s.menu = 0;
+    assert(PRESS(SET_SHORT,5,3500) == HANDLED && s.fec == (uint8_t)-4);
+    assert(PRESS(SET_SHORT,6,3600) == HANDLED && !s.fec && p.dirty);
+    assert(PRESS(SET_SHORT,7,3700) == HANDLED);
+    assert(PRESS(SET_SHORT,8,3800) == HANDLED && !p.dirty);
+    assert(EVENT(DIAL,1,3900) == HANDLED && p.dirty);
+    s.fec = 0;
+    assert(!sony_flush(&p,&s,4900,store,record) && !p.dirty && writes == 2);
+    struct sony_session reboot = {0};
+    assert(sony_start(&reboot,&s,record,commit,&s) == HANDLED && s.fec == (uint8_t)-4);
+    uint8_t req = s.fec;
+    assert(!sony_correct(&s,false,1,&req));
+    assert(!sony_correct(&s,true,1,&s.fec));
+    assert(!sony_correct(&s,true,10,&req));
+    s.wireless = 1;
+    assert(!sony_correct(&s,true,1,&req));
+    s.wireless = 0;
+    s.mode_flags = 1;
+    assert(!sony_correct(&s,true,1,&req));
+    s.mode_flags = 0;
+    assert(sony_correct(&s,true,1,&req) && req == (uint8_t)-2);
+    assert(!sony_correct(&s,true,1,&req) && s.fec == (uint8_t)-4);
+}
+
 int main(void) {
+    session_test();
     struct input_state state = {0};
     struct sony_snapshot s = {.confirmed=true, .on_shoe=true, .ready=true, .home=true};
 #define SEND(key,n,t) sony_route(&state,&s,WITH_SET,key,n,t,commit,&s)
