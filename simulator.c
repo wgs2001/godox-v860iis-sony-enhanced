@@ -1,4 +1,4 @@
-#include "control.h"
+#include "input.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +21,15 @@ static bool persist(const struct flash *f) {
     return fclose(out) == 0 && ok && rename("sim.fec.tmp", "sim.fec") == 0;
 }
 
+static bool apply(void *device, enum event cause, const struct flash *next) {
+    if (cause == SINGLE_SET) puts("SET -> stock");
+    else *(struct flash *)device = *next;
+    return true;
+}
+
 int main(void) {
+    struct input_state state = {0};
+    uint32_t now = 0;
     struct flash f = restore("sim.fec");
     char line[80];
     enum context ctx = ON_CAMERA_HOME;
@@ -39,19 +47,28 @@ int main(void) {
         }
         if (!fgets(line, sizeof line, stdin) || line[0]=='q') return 0;
         int old = f.fec;
+        enum event key;
+        now += 400;
         switch (line[0]) {
-        case '+': case '-': handle(&f,ctx,DIAL,line[0]=='+'?1:-1); break;
-        case 's': handle(&f,ctx,SLEEP,0); break;
-        case 'm': handle(&f,ctx,TOGGLE,0); break;
-        case 'd': handle(&f,ctx,DOUBLE_SET,0); break;
-        case 'l':
-            // Stand-in for the stock lock handler, not a second firmware lock.
-            if (handle(&f,ctx,LONG_MODE,0) == PASS_THROUGH)
-                ctx = ctx == LOCKED ? ON_CAMERA_HOME : LOCKED;
+        case '+': case '-': key = DIAL; break;
+        case 's': key = SLEEP; break;
+        case 'm': key = TOGGLE; break;
+        case 'd':
+            dispatch(&state,&f,ctx,SINGLE_SET,0,now,apply,&f);
+            now += 120;
+            key = SINGLE_SET;
             break;
-        case 'r': ctx = ON_CAMERA_HOME; f = restore("sim.fec"); break;
-        default: puts("Unknown command");
+        case 'l': key = LONG_MODE; break;
+        case 'r':
+            state = (struct input_state){0};
+            ctx = ON_CAMERA_HOME;
+            f = restore("sim.fec");
+            continue;
+        default: puts("Unknown command"); continue;
         }
+        enum result result = dispatch(&state,&f,ctx,key,line[0]=='+'?1:-1,now,apply,&f);
+        if (key == LONG_MODE && result == PASS_THROUGH)
+            ctx = ctx == LOCKED ? ON_CAMERA_HOME : LOCKED;
         if (old != f.fec && !persist(&f)) { perror("sim.fec"); return 1; }
     }
 }
