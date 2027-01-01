@@ -8,6 +8,12 @@ static bool valid_fec(int value) {
     return value >= -18 && value <= 18 && value % 2 == 0;
 }
 
+bool sony_snapshot_valid(const struct sony_snapshot *s) {
+    if (!s) return false;
+    return (s->mode_flags & 3) <= 1 && valid_fec(signed_fec(s->fec)) &&
+           s->power <= 42 && !(s->power & 1) && s->lock <= 1;
+}
+
 bool ttl_request(uint8_t display_fec, int8_t correction_thirds, uint8_t *request) {
     int value = signed_fec(display_fec);
     if (!request || !valid_fec(value) || correction_thirds < -9 || correction_thirds > 9)
@@ -40,8 +46,7 @@ enum result sony_route(struct input_state *state, const struct sony_snapshot *s,
                        sony_commit commit, void *device) {
     int fec = signed_fec(s->fec);
     unsigned mode = s->mode_flags & 3;
-    bool valid = s->confirmed && mode <= 1 && valid_fec(fec) &&
-                 s->power <= 42 && s->power % 2 == 0;
+    bool valid = s->confirmed && sony_snapshot_valid(s);
     struct native_view view = {
         .live = {.mode = mode == 1 ? MANUAL : TTL, .asleep = s->asleep,
                  .fec = fec * 5, .power = -5 * s->power},
@@ -56,7 +61,7 @@ enum result sony_route(struct input_state *state, const struct sony_snapshot *s,
 }
 
 static bool eligible(const struct sony_snapshot *s) {
-    return s->confirmed && s->on_shoe && s->ready && s->home && !s->asleep &&
+    return sony_snapshot_valid(s) && s->confirmed && s->on_shoe && s->ready && s->home && !s->asleep &&
            !s->wireless && !s->menu && !s->edit && !s->lock &&
            (s->mode_flags & 3) <= 1 && valid_fec(signed_fec(s->fec)) &&
            s->power <= 42 && !(s->power & 1);

@@ -112,6 +112,16 @@ static void native_boot_test(void) {
 }
 
 int main(void) {
+    struct sony_snapshot invalid = {.mode_flags = 2, .fec = 0, .power = 0};
+    assert(!sony_snapshot_valid(&invalid));
+    invalid.mode_flags = 0;
+    invalid.power = 43;
+    assert(!sony_snapshot_valid(&invalid));
+    invalid.power = 42;
+    invalid.lock = 2;
+    assert(!sony_snapshot_valid(&invalid));
+    invalid.lock = 0;
+    assert(sony_snapshot_valid(&invalid));
     native_boot_test();
     session_test();
     struct input_state state = {0};

@@ -8,6 +8,7 @@ struct sony_snapshot {
     bool confirmed, on_shoe, ready, home, asleep;
     uint8_t mode_flags, wireless, menu, edit, lock, fec, power;
 };
+bool sony_snapshot_valid(const struct sony_snapshot *);
 
 // Values for a native transaction, not RAM writes. Use cause to select fields.
 // Keep display/record compensation separate from the calibrated TTL request.
