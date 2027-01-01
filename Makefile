@@ -5,6 +5,7 @@ test: test_control test_input
 	./test_control
 	./test_input
 	python3 -m unittest -v test_audit_avr
+	python3 -m unittest discover -s tests -v
 test_control: control.c control.h test_control.c
 	$(CC) $(CFLAGS) control.c test_control.c -o $@
 clean:

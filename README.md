@@ -17,6 +17,7 @@
 
 ```sh
 make test
+# make test 也会运行 tests/ 下的固件检查器回归测试
 make simulator
 ./simulator
 ```
