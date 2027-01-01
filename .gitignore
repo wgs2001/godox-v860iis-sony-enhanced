@@ -10,3 +10,5 @@ test_input
 
 test_adapter
 *.avr.o
+test_sony
+readings.csv

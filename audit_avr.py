@@ -8,6 +8,7 @@ from pathlib import Path
 
 from check_baseline import SAMPLES
 from sony_image import original_image
+from native_checks import verify_native
 
 # Byte addresses, exclusive end, expected exit, excerpt CRC32, RJMPs, exit RJMPs.
 SPANS = {
@@ -173,6 +174,7 @@ def audit(fri, reference, app=None, candidate=None):
     blocks = read_reference(reference, image)
     rows = [inspect_block(name, blocks[name], image) for name in SPANS]
     check_dispatch(image)
+    rows.append(verify_native(image))
     for table, start, end in ((0x7DC, 0xB3CA, 0xBE74), (0x83E, 0xC01C, 0xCB12)):
         targets = [word * 2 for word in struct.unpack_from("<24H", image, table)]
         if not all(start <= pc <= end for pc in targets):
