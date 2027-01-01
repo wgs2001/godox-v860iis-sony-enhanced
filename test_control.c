@@ -29,14 +29,39 @@ static void test_clicks(void) {
     assert(set_gesture(&t,&f,ON_CAMERA_HOME,SET_CLICK,4) == SET_FORWARD);
 }
 
+static void test_lock(void) {
+    struct flash f = boot(NULL);
+    send(DIAL,-2);
+    for (int m = TTL; m <= MANUAL; ++m) {
+        assert(send(KEY_SYNC,0) == PASS_THROUGH);
+        assert(send(KEY_ZM,0) == PASS_THROUGH);
+        assert(handle(&f,MENU,DIAL,6) == PASS_THROUGH);
+        assert(send(LONG_MODE,0) == PASS_THROUGH);
+        for (int i = INT16_MIN; ; ++i) {
+            assert(handle(&f,LOCKED,DIAL,(int16_t)i) == BLOCKED);
+            if (i == INT16_MAX) break;
+        }
+        assert(f.mode == (enum mode)m && f.fec == -20 && f.power == -210);
+        send(SLEEP,0);
+        assert(handle(&f,LOCKED,DIAL,6) == BLOCKED && f.asleep);
+        assert(handle(&f,LOCKED,LONG_MODE,0) == PASS_THROUGH);
+        assert(send(WAKE,0) == WOKE);
+        send(TOGGLE,0);
+    }
+    send(DIAL,1);
+    assert(f.fec == -10 && f.power == -210);
+}
+
 int main(void) {
+    test_lock();
     test_clicks();
     struct flash f = boot(NULL);
     assert(f.mode == TTL && f.fec == 0);
     for (int c = OTHER; c <= BUSY; ++c) {
         if (c == ON_CAMERA_HOME) continue;
-        for (int e = DIAL; e <= LONG_MODE; ++e)
-            assert(handle(&f, c, e, 1) == PASS_THROUGH);
+        for (int e = DIAL; e <= KEY_ZM; ++e)
+            assert(handle(&f, c, e, 1) ==
+                   (c == LOCKED && e == DIAL ? BLOCKED : PASS_THROUGH));
         assert(f.mode == TTL && !f.fec && !f.asleep);
     }
     assert(send(SINGLE_SET,0) == PASS_THROUGH);

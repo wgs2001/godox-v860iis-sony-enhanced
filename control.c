@@ -24,6 +24,9 @@ void save_fec(const struct flash *f, uint8_t r[4]) {
 
 // The hardware adapter must distinguish confirmed gestures from raw key presses.
 enum result handle(struct flash *f, enum context ctx, enum event e, int16_t ticks) {
+    // The adapter must give the native lock priority over menu/busy state.
+    // BLOCKED consumes the event without waking or forwarding any ticks.
+    if (ctx == LOCKED && e == DIAL) return BLOCKED;
     if (ctx != ON_CAMERA_HOME) return PASS_THROUGH;
     if (e == SLEEP) {
         f->asleep = true;

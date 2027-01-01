@@ -24,25 +24,32 @@ static bool persist(const struct flash *f) {
 int main(void) {
     struct flash f = restore("sim.fec");
     char line[80];
-    puts("+/- dial | m MODE | d double SET | r restart | s sleep | q quit");
+    enum context ctx = ON_CAMERA_HOME;
+    puts("+/- dial | m MODE | l hold MODE (lock/unlock) | d double SET | r restart | s sleep | q quit");
     for (;;) {
+        if (ctx == LOCKED) printf("[LOCK] ");
         if (f.asleep) puts("Sleep");
         else if (f.mode == TTL) printf("TTL  %+.1f EV\n", f.fec / 30.);
         else {
             int stops = (-f.power + 15) / 30;
             int trim = f.power + 30 * stops;
             printf("M  1/%d", 1 << stops);
-            if (trim) printf(" %+.1f EV", trim / 30.);
+            if (trim) printf(" %+.1f", trim / 30.);
             puts("");
         }
         if (!fgets(line, sizeof line, stdin) || line[0]=='q') return 0;
         int old = f.fec;
         switch (line[0]) {
-        case '+': case '-': handle(&f,ON_CAMERA_HOME,DIAL,line[0]=='+'?1:-1); break;
-        case 's': handle(&f,ON_CAMERA_HOME,SLEEP,0); break;
-        case 'm': handle(&f,ON_CAMERA_HOME,TOGGLE,0); break;
-        case 'd': handle(&f,ON_CAMERA_HOME,DOUBLE_SET,0); break;
-        case 'r': f = restore("sim.fec"); break;
+        case '+': case '-': handle(&f,ctx,DIAL,line[0]=='+'?1:-1); break;
+        case 's': handle(&f,ctx,SLEEP,0); break;
+        case 'm': handle(&f,ctx,TOGGLE,0); break;
+        case 'd': handle(&f,ctx,DOUBLE_SET,0); break;
+        case 'l':
+            // Stand-in for the stock lock handler, not a second firmware lock.
+            if (handle(&f,ctx,LONG_MODE,0) == PASS_THROUGH)
+                ctx = ctx == LOCKED ? ON_CAMERA_HOME : LOCKED;
+            break;
+        case 'r': ctx = ON_CAMERA_HOME; f = restore("sim.fec"); break;
         default: puts("Unknown command");
         }
         if (old != f.fec && !persist(&f)) { perror("sim.fec"); return 1; }
