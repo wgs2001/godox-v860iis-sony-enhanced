@@ -1,4 +1,4 @@
-"""Read-only control-flow checks for the four published Sony AVR excerpts."""
+"""Read-only control-flow checks for the six published Sony AVR excerpts."""
 import argparse
 import ast
 import hashlib
@@ -14,36 +14,101 @@ SPANS = {
     "dial_dn": (0xC2FA, 0xC4DA, 0xCB12, 0x01505268, 50, 25),
     "fec_up_cave": (0xB97C, 0xBAF0, 0xBE74, 0x14439944, 43, 20),
     "fec_dn_cave": (0xC636, 0xC7A0, 0xCB12, 0x8D88EC41, 38, 20),
+    "master_dial_up": (0xB45E, 0xB666, 0xBE74, 0x433E10D6, 49, 24),
+    "master_dial_dn": (0xC0B8, 0xC2CA, 0xCB12, 0x6A568D02, 51, 25),
 }
 
 
-def read_reference(path):
+# These are small, known non-target sites, not the whole wireless/menu implementation.
+GUARDS = {
+    "sony_wireless": (0xAABE, 10),
+    "cfn_up": (0xB36A, 4),
+    "cfn_dn": (0xBFB6, 4),
+}
+
+
+def check_controls(flash, image=None):
+    opt = flash["opt_btn"]
+    if (opt["kind"] != "sony" or flash["wireless_ram"] != 0x3788
+            or flash["cfn_sel_ram"] != 0x2F41):
+        raise ValueError("wrong Sony controls")
+    # LDS R24, wireless / SUBI R24, 255 / STS wireless, R24
+    controls = {"sony_wireless": (opt["addr"], opt["orig_hex"],
+                                  (0x9180, 0x3788, 0x5F8F, 0x9380, 0x3788))}
+    for direction in ("up", "dn"):
+        key = "cfn_val_" + direction
+        controls["cfn_" + direction] = (flash[key], flash[key + "_orig"], (0x9180, 0x2F41))
+    for name, (addr, raw, words) in controls.items():
+        data = bytes.fromhex(raw)
+        if (addr, len(data)) != GUARDS[name] or data != struct.pack("<%dH" % len(words), *words):
+            raise ValueError(name + ": unexpected control instructions")
+        if image is not None and image[addr:addr+len(data)] != data:
+            raise ValueError(name + ": original image differs")
+
+
+def changed_controls(original, candidate):
+    if len(original) != 0x137B8 or len(candidate) != len(original):
+        raise ValueError("two equal-sized raw Sony application images required")
+    regions = {name: (start, end - start) for name, (start, end, *_) in SPANS.items()}
+    regions.update(GUARDS)
+    return [name for name, (addr, size) in regions.items()
+            if original[addr:addr+size] != candidate[addr:addr+size]]
+
+
+def join_master(name, head, tails):
+    start, end, out = SPANS[name][:3]
+    matches = [t for t in tails if t["start"] == start + 2 and t["end"] == end]
+    if head["addr"] != start or len(bytes.fromhex(head["orig_hex"])) != 2 or len(matches) != 1:
+        raise ValueError(name + ": missing or ambiguous contiguous instructions")
+    return dict(start=start, end=end, exit=out,
+                orig_hex=head["orig_hex"] + matches[0]["orig_hex"])
+
+
+def read_reference(path, image=None):
     # Parse literals only. Never import or run the downloaded module.
     tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+    specs = [n.value for n in tree.body if isinstance(n, ast.Assign)
+             and any(isinstance(t, ast.Name) and t.id == "SPEC" for t in n.targets)]
+    if len(specs) != 1:
+        raise ValueError("one literal Sony SPEC required")
+    spec = ast.literal_eval(specs[0])
+    if (spec.get("fri_sha256") != SAMPLES[224506][1] or spec.get("id") != "v860iis"
+            or spec.get("payload_size") != 0x137B8):
+        raise ValueError("unexpected Sony reference identity")
+    power, flash = spec["power_spec"], spec["flash_ext"]
+    if flash["kind"] != "famb":
+        raise ValueError("unexpected device family")
+    check_controls(flash, image)
     found = {}
-    identity = False
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Dict):
-            continue
-        fields = {k.value: v.value for k, v in zip(node.keys, node.values)
-                  if isinstance(k, ast.Constant) and isinstance(v, ast.Constant)}
-        if fields.get("fri_sha256") == SAMPLES[224506][1]:
-            identity = True
-        for key, value in zip(node.keys, node.values):
-            if isinstance(key, ast.Constant) and key.value in SPANS:
-                if key.value in found:
-                    raise ValueError("duplicate reference block")
-                found[key.value] = ast.literal_eval(value)
-    if found.keys() != SPANS.keys():
-        raise ValueError("missing Sony reference blocks")
-    if not identity:
-        raise ValueError("reference does not identify the pinned FRI")
+    for name in SPANS:
+        if name.startswith("master_"):
+            found[name] = join_master(name, flash[name], flash["extra_caves"])
+        elif name.startswith("dial_"):
+            found[name] = power[name]
+        else:
+            found[name] = flash[name]
     return found
 
 
 def relative(pc, field, bits):
     sign = 1 << (bits - 1)
     return pc + 2 + 2 * ((field ^ sign) - sign)
+
+
+def indexed_bases(data):
+    # Adjacent SUBI / SBCI on X or Z yield a base, not an absolute RAM address.
+    words = [w for w, in struct.iter_unpack("<H", data)]
+    counts = {}
+    for lo, hi in zip(words, words[1:]):
+        reg = (lo >> 4) & 15
+        if (lo >> 12 != 5 or hi >> 12 != 4 or reg not in (10, 14)
+                or ((hi >> 4) & 15) != reg + 1):
+            continue
+        low = (lo & 15) | ((lo >> 4) & 240)
+        high = (hi & 15) | ((hi >> 4) & 240)
+        base = -(low + 256 * high) & 65535
+        counts[base] = counts.get(base, 0) + 1
+    return counts
 
 
 def inspect_block(name, block, image=None):
@@ -71,24 +136,36 @@ def inspect_block(name, block, image=None):
             raise ValueError(f"{name}: unexpected branch {addr:#x} -> {target:#x}")
     if (len(jumps), jumps.count(out)) != (count, exits):
         raise ValueError(name + ": unexpected RJMP distribution")
+    if name.startswith(("dial_", "master_", "fec_")):
+        expected = {0x2F24: 20} if name.startswith("fec_") else {0x377D: 24, 0x37A7: 10}
+        if indexed_bases(data) != expected:
+            raise ValueError(name + ": indexed base mismatch")
     return f"{name}: {len(data)} bytes, {exits}/{count} RJMP to {out:#06x}"
 
 
-def audit(fri, reference, app=None):
+def audit(fri, reference, app=None, candidate=None):
     check(fri)
     if fri.stat().st_size != 224506:
         raise ValueError("FRI required")
-    blocks = read_reference(reference)
+    if candidate is not None and app is None:
+        raise ValueError("--candidate requires an original --app")
     image = None
     if app is not None:
         if app.stat().st_size != 0x137B8:
             raise ValueError("expected a zero-based V1.7 application image")
         image = app.read_bytes()
+    blocks = read_reference(reference, image)
     rows = [inspect_block(name, blocks[name], image) for name in SPANS]
+    rows.append("Shared exits include wireless master. No on-camera entry verified.")
     if image is None:
         rows.append("Reference only. Application bytes NOT checked.")
     else:
-        rows.append("Four spans match only. Image SHA256 " + hashlib.sha256(image).hexdigest())
+        rows.append("Six spans and three controls match only. Image SHA256 " + hashlib.sha256(image).hexdigest())
+    if candidate is not None:
+        changes = changed_controls(image, candidate.read_bytes())
+        if changes:
+            raise ValueError("shared or non-target code changed: " + ", ".join(changes))
+        rows.append("Nine regions unchanged. Other bytes and hardware behavior NOT verified.")
     return rows
 
 
@@ -97,8 +174,9 @@ if __name__ == "__main__":
     p.add_argument("fri", type=Path)
     p.add_argument("reference", type=Path, help="upstream keypatch/devices/v860iis.py")
     p.add_argument("--app", type=Path, help="optional raw application at byte address zero")
+    p.add_argument("--candidate", type=Path, help="optional same-layout raw image for comparison")
     args = p.parse_args()
     try:
-        print(*audit(args.fri, args.reference, args.app), sep="\n")
-    except (ValueError, OSError, SyntaxError, KeyError, TypeError) as exc:
+        print(*audit(args.fri, args.reference, args.app, args.candidate), sep="\n")
+    except (ValueError, OSError, SyntaxError, KeyError, TypeError, AttributeError) as exc:
         p.error(str(exc))
