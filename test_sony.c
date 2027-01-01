@@ -92,7 +92,27 @@ static void session_test(void) {
     assert(!sony_correct(&s,true,1,&req) && s.fec == (uint8_t)-4);
 }
 
+static void native_boot_test(void) {
+    unsigned before = writes;
+    for (int code = 0; code < 256; ++code) {
+        struct sony_session p = {0};
+        struct sony_snapshot s = {.confirmed=true, .on_shoe=true, .home=true,
+            .ready=true, .mode_flags=0x91, .power=22, .fec=code};
+        enum result result = sony_start_v17(&p,&s,commit,&s);
+        if (code % 2 || (code > 18 && code < 238)) {
+            assert(result == PASS_THROUGH && !p.started && s.mode_flags == 0x91);
+            continue;
+        }
+        assert(result == HANDLED && s.mode_flags == 0x90 && s.power == 22);
+        assert(s.fec == code && p.native_storage);
+        assert(sony_event(&p,&s,DIAL,code == 18 ? -1 : 1,0,commit,&s) == HANDLED);
+        assert(s.fec != code && !p.dirty);
+        assert(!sony_flush(&p,&s,2000,store,0) && writes == before);
+    }
+}
+
 int main(void) {
+    native_boot_test();
     session_test();
     struct input_state state = {0};
     struct sony_snapshot s = {.confirmed=true, .on_shoe=true, .ready=true, .home=true};

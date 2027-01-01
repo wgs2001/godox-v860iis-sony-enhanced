@@ -36,6 +36,54 @@ echo CHECK_PASSED
     print("AVR CPU simulation: adapter tests reached exit(0)")
 
 
+def check_storage(folder, image):
+    # GDB simulator only. Stub both storage calls, never include their bodies.
+    source = folder / "storage.S"
+    elf = folder / "storage.elf"
+    lines = [".text", "ldi r16, 0x3f", "out 0x3e, r16", "ldi r16, 0xff",
+             "out 0x3d, r16", "clr r1", "clr r18", "load_next:", "call load_fec",
+             "lds r24, 0x2f79", "mov r30, r18", "clr r31", "subi r30, lo8(-expected)",
+             "sbci r31, hi8(-expected)", "lpm r25, Z", "cp r24, r25", "brne failed",
+             "inc r18", "brne load_next",
+             "ldi r18, 238", "stored_next:", "ldi r19, 238", "live_next:",
+             "sts 0x2f79, r19", "clr r21", "call compare_fec", "clr r23",
+             "cp r18, r19", "breq 1f", "inc r23", "1:", "cp r21, r23", "brne failed",
+             "subi r19, 254", "cpi r19, 20", "brne live_next",
+             "subi r18, 254", "cpi r18, 20", "brne stored_next",
+             "sts 0x2ea8, r1", "call reset_timer", "ldi r26, lo8(600)",
+             "ldi r27, hi8(600)", "tick:", "call countdown", "sbiw r26, 1",
+             "lds r24, 0x2ea8", "breq elapsed", "tst r24", "brne failed", "rjmp tick",
+             "elapsed:", "cpi r24, 1", "brne failed", "sts 0x2ea8, r1",
+             "call countdown", "lds r24, 0x2ea8", "tst r24", "brne failed",
+             "passed: rjmp passed", "failed: rjmp failed", "expected:",
+             ".byte " + ",".join(str(i if i % 2 == 0 and (i <= 18 or i >= 238)
+                                    else 0) for i in range(256))]
+    for pc, body in [(0x17f6, ["mov r24, r18"]), (0x1870, ["cp r20, r19",
+                     "breq 2f", "jmp failed", "2:", "inc r21"])]:
+        lines += [f".org {pc}", "tst r24", "brne 1f", "cpi r22, 23", "brne 1f",
+                  *body, "ret", "1: jmp failed"]
+    for name, start, end in [("load_fec", 0x63c8, 0x6440), ("reset_timer", 0x66a8, 0x66b6),
+                             ("countdown", 0x66b6, 0x66d8), ("compare_fec", 0x684c, 0x6868)]:
+        part = folder / (name + ".bin")
+        part.write_bytes(image[start:end])
+        lines += [f".org {start}", name + ":", f'.incbin "{part.name}"']
+        if name == "load_fec":
+            lines.append("ret")
+    lines += [".org 0x6a9a", "ret"]
+    source.write_text("\n".join(lines) + "\n")
+    subprocess.run(["avr-gcc", "-mmcu=" + MCU, "-nostdlib", source, "-o", elf],
+                   check=True, cwd=folder)
+    simulate(elf, """break passed
+break failed
+run
+if $_hit_bpnum != 1
+  quit 1
+end
+echo CHECK_PASSED
+""")
+    print("AVR CPU simulation: 256 load codes, 361 save decisions, 600 ticks + idle matched")
+
+
 def check_paths(folder, image):
     # Temporary harness only. Replace shared exits with RET in the harness,
     # leaving each tested span and its original byte address intact.
@@ -105,3 +153,4 @@ if __name__ == "__main__":
         original = original_image(args.fri)
         check_adapter(Path(directory))
         check_paths(Path(directory), original)
+        check_storage(Path(directory), original)

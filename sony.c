@@ -62,16 +62,27 @@ static bool eligible(const struct sony_snapshot *s) {
            s->power <= 42 && !(s->power & 1);
 }
 
-enum result sony_start(struct sony_session *p, const struct sony_snapshot *s,
-                       const uint8_t record[4], sony_commit commit, void *ctx) {
+static enum result start(struct sony_session *p, const struct sony_snapshot *s,
+                         uint8_t fec, bool native, sony_commit commit, void *ctx) {
     if (p->started || !eligible(s)) return PASS_THROUGH;
-    struct flash initial = boot(record);
-    struct sony_values out = {s->mode_flags & 0xfc, (uint8_t)(initial.fec / 5), s->power};
+    struct sony_values out = {s->mode_flags & 0xfc, fec, s->power};
     if (!commit || !commit(ctx, COLD_BOOT, &out)) return REJECTED;
     p->started = true;
     p->saved = out.fec;
-    p->input.last_fec = initial.fec;
+    p->native_storage = native;
+    p->input.last_fec = signed_fec(fec) * 5;
     return HANDLED;
+}
+
+enum result sony_start_v17(struct sony_session *p, const struct sony_snapshot *s,
+                           sony_commit commit, void *ctx) {
+    return start(p, s, s->fec, true, commit, ctx);
+}
+
+enum result sony_start(struct sony_session *p, const struct sony_snapshot *s,
+                       const uint8_t record[4], sony_commit commit, void *ctx) {
+    struct flash initial = boot(record);
+    return start(p, s, (uint8_t)(initial.fec / 5), false, commit, ctx);
 }
 
 enum result sony_event(struct sony_session *p, const struct sony_snapshot *s,
@@ -85,7 +96,7 @@ enum result sony_event(struct sony_session *p, const struct sony_snapshot *s,
     uint8_t before = s->fec;
     bool ttl = eligible(s) && !(s->mode_flags & 3);
     enum result r = sony_route(&p->input, s, WITH_SET, key, ticks, ms, commit, ctx);
-    if (ttl && r == HANDLED && (key == DIAL || key == SINGLE_SET)) {
+    if (!p->native_storage && ttl && r == HANDLED && (key == DIAL || key == SINGLE_SET)) {
         uint8_t value = (uint8_t)(p->input.last_fec / 5);
         if (value != before) {
             p->pending = value;
@@ -110,7 +121,7 @@ enum result sony_press(struct sony_session *p, const struct sony_snapshot *s,
 
 bool sony_flush(struct sony_session *p, const struct sony_snapshot *s,
                 uint32_t ms, sony_store store, void *ctx) {
-    if (!p->started || !p->dirty || !eligible(s) || !store ||
+    if (!p->started || p->native_storage || !p->dirty || !eligible(s) || !store ||
         ms - p->changed_ms < 1000) return false;
     if (s->fec != p->pending) {
         p->dirty = false;
