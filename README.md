@@ -2,7 +2,7 @@
 
 面向 Sony α7C II 热靴单灯拍摄。只提供一套操作，不设 Lite/Pro 切换或新增高级菜单。
 
-**当前交付为电脑上的 C99 模拟器。未接入 V1.7 原机，不能刷写。**
+**已完成 V1.7 原包只读核查、C99 输入适配和 AVR 可重定位目标编译。尚未接入实机，不能刷写。**
 
 | 操作 | 行为 | 模拟器输入 |
 | --- | --- | --- |
@@ -40,14 +40,14 @@ MIT 许可适用于本项目原创代码。非神牛或索尼官方项目。
 
 ## V1.7 样本核对
 
-已从 1637908704185345.rar 提取 V860IIS_V1.7.fri（224506 字节）。运行 `python3 check_baseline.py V860IIS_V1.7.fri` 可核对样本，也可传入原始 RAR。SHA-256 来自本项目收到的样本，只判断字节是否一致，不代表厂商签名验证或刷写许可。尚未定位固件内的按键处理函数。
+已从 1637908704185345.rar 提取 V860IIS_V1.7.fri（224506 字节）。运行 `python3 check_baseline.py V860IIS_V1.7.fri` 可核对样本，也可传入原始 RAR。SHA-256 来自本项目收到的样本，只判断字节是否一致，不代表厂商签名验证或刷写许可。已核实双向调节调用，物理键位映射待确认。
 
 随 V1.7 包附带的 V860IIS_Firmware_Instructions_20181024.pdf 指定 G1。该说明只适用于厂商提供的升级包。本仓库没有从 C 源码构建目标设备镜像的工具链。
 
 
 ## 上游核对
 
-[OpenFlash Studio 的索尼版档案](https://github.com/shengmojiaogexing/godox-firmware-lab/tree/6bc1508/devices/v860iis) 中的长度和完整 SHA-256 与本项目 V1.7 样本一致。外层为二进制 FRI。档案描述内部使用分段 Intel HEX。本项目未提取内部镜像，不能把外层偏移当作程序地址。
+[OpenFlash Studio 的索尼版档案](https://github.com/shengmojiaogexing/godox-firmware-lab/tree/6bc1508/devices/v860iis) 中的长度和完整 SHA-256 与本项目 V1.7 样本一致。外层为二进制 FRI。档案描述内部使用分段 Intel HEX。已从基线在内存中解析 79,800 字节应用，不能把外层偏移当作程序地址。
 
 [驱动说明](https://github.com/shengmojiaogexing/godox-firmware-lab/blob/6bc1508/flasher/drivers/README.md) 将 G1 对应到 ATxmega128A1U。多个卡口共用 03EB:2FED。尚未读取本机芯片身份。没有验证拨轮分发、MODE 短按分支、锁键状态和 SET 处理地址。
 
@@ -60,3 +60,19 @@ python3 check_baseline.py V860IIS_V1.7.fri --reference ../godox-firmware-lab
 ## AVR 调节分支
 
 [六段原始指令的核对记录](AVR.md) 区分共用功率调节、分组补偿和无线主控，附九处区域的只读比对方法。尚未确认机顶主界面的按键入口。
+
+## 机顶输入适配与复现
+
+使用 Python 3.9+、C99 和 make。在仓库根目录执行：
+
+```sh
+make -B test
+python3 audit_avr.py /path/to/V860IIS_V1.7.fri /path/to/godox-firmware-lab/keypatch/devices/v860iis.py
+make avr-check
+```
+
+末条需 avr-gcc、avr-libc 和 avr-size 在 PATH 内。以社区记录的 ATxmega128A1U 为候选，使用 AVR GCC 15.1.0 和 libgcc 生成 adapter.avr.o。它需要原厂事件、显示与存储接口，不能直接安装。见 [原包和分发表核对](AVR.md)。
+
+集成入口为 adapter.h 的 route_input。每次冷启动将 input_state 清零，按原厂记录换算出 live。每次切页、锁定、休眠、离机和定时轮询均重新采样，状态变化无按键时传 POLL。每个设备各用一份状态。时间单位为毫秒。仅将确认的短按传为 TOGGLE，长按交回原厂。由调用方将顺时针换算为正格数。上层仅转发 PASS_THROUGH 一次，提交回调须原子接受或拒绝。保留原厂休眠、告警和写入节流。
+
+默认 STOCK_ONLY。DIAL_ONLY 启用拨轮与锁键，DIAL_MODE 再启用短按切档，WITH_SET 增加双击。阶段由集成时选择，用户界面无新增模式。机顶、无线关闭、主页、原厂就绪均需正面证据。未知状态保持原厂路径。在已确认的机顶单灯场景内，锁键先于菜单和忙碌。设备映射仍待核对。

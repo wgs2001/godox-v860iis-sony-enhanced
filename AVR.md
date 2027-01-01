@@ -2,7 +2,7 @@
 
 本地 FRI 长度 224506，SHA-256 为
 `4d09e5ec63d3e9789b2bbb26ba250bafd4fffe9018d11dcfd92f4293d14c598c`。
-与[上游索尼模块](https://github.com/shengmojiaogexing/godox-firmware-lab/blob/7edae83fd564542392aec4493d5ded5b84de8aa0/keypatch/devices/v860iis.py)的 fri_sha256 相符。下表从该模块的 orig_hex 读取，未从本地 FRI 提取。地址按应用程序 Flash 字节计算，左闭右开。不可当成 FRI 文件偏移。
+与[上游索尼模块](https://github.com/shengmojiaogexing/godox-firmware-lab/blob/7edae83fd564542392aec4493d5ded5b84de8aa0/keypatch/devices/v860iis.py)的 fri_sha256 相符。下表原始来源为该模块的 orig_hex，现已与本地 FRI 逐字节比对。地址按应用程序 Flash 字节计算，左闭右开。不可当成 FRI 文件偏移。
 
 | 上游字段 | 字节区间 | 字节数 | 共同出口 | 跳到出口的 RJMP / 全部 RJMP | 条件分支 |
 |---|---|---:|---|---:|---:|
@@ -38,9 +38,19 @@
 python3 audit_avr.py V860IIS_V1.7.fri ../godox-firmware-lab/keypatch/devices/v860iis.py
 ```
 
-可加 `--app PATH` 对照从零开始、长度 0x137B8 的原始应用镜像。脚本只读取数据，核对 FRI 指纹、上游片段长度、CRC32、相对跳转和六段索引基址、三处按键与菜单指令及可选的镜像字节。CRC32 用于发现录入偏差。脚本不提取镜像，不运行第三方代码，不验证整机安全性或复现上述数值追踪。
+以 [社区档案 6bc1508](https://github.com/shengmojiaogexing/godox-firmware-lab/tree/6bc1508098e7f99fec0152882b35443b3c55d2bd/devices/v860iis) 描述的格式独立实现只读解析。先核对完整 SHA-256，再核对型号、类别、正文摘要、HEX 行校验、段切换、连续地址和结束记录。共 4988 条数据记录，1 条段记录，1 条 EOF。应用范围 [0, 0x137B8)，SHA-256 为 `49ac29ec0c0fa0d82a0102f18d1e4dddd0664bdde7148db2eb8cb2951f62b937`。六段与三处控制点均匹配。可选 --app 要求整份与该应用相同。--candidate 只检查九处指定区域。未验证厂商升级器或回退。
 
-本次在浏览器核对了上游数据，本地单元测试使用合成片段和四个末尾跳转目标以及九处区间边界。尚未在本地用完整上游文件和应用镜像做端到端比对。
+## 原始应用上的调用证据
 
+以下代码位置均为 Flash 字节地址。使用 avr-objdump -D -b binary -m avr:107 检查本地应用。静态反汇编未验证物理旋向和热靴状态。
 
-加上 `--app ORIGINAL --candidate CANDIDATE` 可比较两份同布局裸应用。工具拒绝九处共享或非目标区域内的变化。其他位置的修改、镜像与 FRI 的来源关系、引导区、校验及实机行为都不在该检查范围内。
+|位置|观察|边界|
+|---|---|---|
+|CC0C、CCC2|读取数据地址 37D9。前一路 13、14 分别经 CC14 CALL 和 CC1E RCALL 到 B308、BF52。后一路 2、1 分别经 CC2A、CC34 到同一对目标|两组来源都需考虑，单独处理一处会漏掉另一条路径|
+|B334、BF7E|LDS 读取 2ED8，CPI 比较 1，相等时分别跳到 BF50、CBDA 的 RET。之前均调用 DF98、FE04、66A8|2ED8 为锁定候选。提前返回不足以证明不会唤醒|
+|B21C、B23A、B288|计数达到 0x51 后有 r17 等于 8 的分支。2F6C 为零时 B292 读取 2ED8，B29A 写回翻转值|长按候选，未确认扫描周期或实体 MODE|
+|B33E、BF88|2F6C 等于 1 时进入包含 2F41 的菜单路径|其他值仍可能处于编辑页|
+|B3AE、C000|读取 2F8D，小于 24 时经 12926 的 ELPM 和 EIJMP 分发。表基址为字地址 03EE、041F，字节地址 07DC、083E，表项字地址乘二|索引 2 到 B432、C08C，索引 6 到 B95C、C616。工具列出全部 48 项|
+|B432、B95C|均先读取 3788。B95C 路径要求屏蔽位 1 后等于 1，随后 2EA9 小于 4 才进入分组补偿|不可直接充当机顶 TTL 入口|
+
+后续先验证 2F8D 各写入点与屏幕、热靴是否连接的对应关系，查明三个前置调用的唤醒副作用。实体 MODE、SET、原厂刷新和保存、设备固件版本及恢复条件仍未验证。

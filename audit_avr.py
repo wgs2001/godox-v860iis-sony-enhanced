@@ -6,7 +6,8 @@ import struct
 import zlib
 from pathlib import Path
 
-from check_baseline import SAMPLES, check
+from check_baseline import SAMPLES
+from sony_image import original_image
 
 # Byte addresses, exclusive end, expected exit, excerpt CRC32, RJMPs, exit RJMPs.
 SPANS = {
@@ -143,24 +144,45 @@ def inspect_block(name, block, image=None):
     return f"{name}: {len(data)} bytes, {exits}/{count} RJMP to {out:#06x}"
 
 
+def check_dispatch(image):
+    # Flash byte addresses. CALL stores an absolute word address, RCALL a
+    # signed displacement in words relative to the following instruction.
+    for site, expected in ((0xCC14, 0xB308), (0xCC1E, 0xBF52),
+                           (0xCC2A, 0xB308), (0xCC34, 0xBF52)):
+        word, operand = struct.unpack_from("<HH", image, site)
+        if word == 0x940E:
+            target = operand * 2
+        elif word >> 12 == 0xD:
+            target = relative(site, word & 4095, 12)
+        else:
+            raise ValueError(f"expected a direct call at {site:#x}")
+        if target != expected:
+            raise ValueError(f"unexpected target at {site:#x}")
+    for site, exit_pc in ((0xB334, 0xBF50), (0xBF7E, 0xCBDA)):
+        load, address, compare, branch, jump = struct.unpack_from("<5H", image, site)
+        if ((load, address, compare, branch) != (0x9180, 0x2ED8, 0x3081, 0xF409)
+                or jump >> 12 != 0xC or relative(site + 8, jump & 4095, 12) != exit_pc
+                or struct.unpack_from("<H", image, exit_pc)[0] != 0x9508):
+            raise ValueError(f"unexpected early return at {site:#x}")
+
+
 def audit(fri, reference, app=None, candidate=None):
-    check(fri)
-    if fri.stat().st_size != 224506:
-        raise ValueError("FRI required")
-    if candidate is not None and app is None:
-        raise ValueError("--candidate requires an original --app")
-    image = None
-    if app is not None:
-        if app.stat().st_size != 0x137B8:
-            raise ValueError("expected a zero-based V1.7 application image")
-        image = app.read_bytes()
+    image = original_image(fri)
+    if app is not None and app.read_bytes() != image:
+        raise ValueError("supplied application differs from the pinned FRI")
     blocks = read_reference(reference, image)
     rows = [inspect_block(name, blocks[name], image) for name in SPANS]
+    check_dispatch(image)
+    for table, start, end in ((0x7DC, 0xB3CA, 0xBE74), (0x83E, 0xC01C, 0xCB12)):
+        targets = [word * 2 for word in struct.unpack_from("<24H", image, table)]
+        if not all(start <= pc <= end for pc in targets):
+            raise ValueError(f"out-of-range dispatch table at {table:#x}")
+        rows.append(f"Flash {table:#x} (byte targets): " +
+                    " ".join(f"{i}={pc:04X}" for i, pc in enumerate(targets)))
+    rows.append("Four calls and two conditional returns verified in original image.")
     rows.append("Shared exits include wireless master. No on-camera entry verified.")
-    if image is None:
-        rows.append("Reference only. Application bytes NOT checked.")
-    else:
-        rows.append("Six spans and three controls match only. Image SHA256 " + hashlib.sha256(image).hexdigest())
+    rows.append(f"Verified {len(image)} application bytes from FRI, six spans and three controls. "
+                f"SHA256 {hashlib.sha256(image).hexdigest()}")
     if candidate is not None:
         changes = changed_controls(image, candidate.read_bytes())
         if changes:

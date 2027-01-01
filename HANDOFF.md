@@ -1,3 +1,5 @@
+> 历史交接快照。当前实现、验证及使用方法见 [README](README.md) 和 [AVR](AVR.md)。
+
 # Godox V860II-S 极简固件开发交接
 
 2027-01-01 · 代码基线 11417ce · [项目仓库](https://github.com/wgs2001/godox-v860iis-sony-enhanced)

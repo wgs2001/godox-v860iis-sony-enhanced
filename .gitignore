@@ -7,3 +7,6 @@ __pycache__/
 *.dfu
 *.fri
 test_input
+
+test_adapter
+*.avr.o
